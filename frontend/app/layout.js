@@ -41,9 +41,7 @@ export default function RootLayout({ children }) {
                   className="w-14"
                 />
               </div>
-              <p className="text-stone-500 text-sm">
-                Made with 💗 by Kilo
-              </p>
+
             </div>
           </footer>
         </body>
