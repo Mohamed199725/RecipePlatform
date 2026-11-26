@@ -1,6 +1,6 @@
 import React from "react";
 import { Button } from "./ui/button";
-import { Cookie, Refrigerator, Sparkles } from "lucide-react";
+import { Cookie, Leaf, Refrigerator, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { SignedIn, SignedOut, SignInButton, SignUpButton } from "@clerk/nextjs";
 import HowToCookModal from "./HowToCookModal";
@@ -38,6 +38,13 @@ export default async function Header() {
           >
             <Cookie className="w-4 h-4" />
             My Recipes
+          </Link>
+          <Link
+            href="/healthy-recipes"
+            className="hover:text-emerald-600 transition-colors flex gap-1.5 items-center"
+          >
+            <Leaf className="w-4 h-4" />
+            My Healthy Recipes
           </Link>
           <Link
             href="/pantry"

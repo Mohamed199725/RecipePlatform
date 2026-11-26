@@ -16,6 +16,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  Leaf,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,8 @@ import {
   getOrGenerateRecipe,
   saveRecipeToCollection,
   removeRecipeFromCollection,
+  saveHealthyRecipeToCollection,
+  removeHealthyRecipeFromCollection,
 } from "@/actions/recipe.actions";
 import { toast } from "sonner";
 import Image from "next/image";
@@ -41,6 +44,7 @@ function RecipeContent() {
   const [recipe, setRecipe] = useState(null);
   const [recipeId, setRecipeId] = useState(null);
   const [isSaved, setIsSaved] = useState(false);
+  const [isHealthySaved, setIsHealthySaved] = useState(false);
 
   // Get or generate recipe
   const {
@@ -64,6 +68,18 @@ function RecipeContent() {
     fn: removeFromCollection,
   } = useFetch(removeRecipeFromCollection);
 
+  const {
+    loading: savingHealthy,
+    data: healthySaveData,
+    fn: saveToHealthyCollection,
+  } = useFetch(saveHealthyRecipeToCollection);
+
+  const {
+    loading: removingHealthy,
+    data: healthyRemoveData,
+    fn: removeFromHealthyCollection,
+  } = useFetch(removeHealthyRecipeFromCollection);
+
   // Fetch recipe on mount
   useEffect(() => {
     if (recipeName && !recipe) {
@@ -79,6 +95,7 @@ function RecipeContent() {
       setRecipe(recipeData.recipe);
       setRecipeId(recipeData.recipeId);
       setIsSaved(recipeData.isSaved);
+      setIsHealthySaved(recipeData.isHealthySaved || false);
 
       if (recipeData.fromDatabase) {
         toast.success("Recipe loaded from database");
@@ -108,6 +125,24 @@ function RecipeContent() {
     }
   }, [removeData]);
 
+  useEffect(() => {
+    if (healthySaveData?.success) {
+      if (healthySaveData.alreadySaved) {
+        toast.info("Recipe is already in My Healthy Recipes");
+      } else {
+        setIsHealthySaved(true);
+        toast.success("Recipe saved to My Healthy Recipes!");
+      }
+    }
+  }, [healthySaveData]);
+
+  useEffect(() => {
+    if (healthyRemoveData?.success) {
+      setIsHealthySaved(false);
+      toast.success("Recipe removed from My Healthy Recipes");
+    }
+  }, [healthyRemoveData]);
+
   // Toggle save/unsave
   const handleToggleSave = async () => {
     if (!recipeId) return;
@@ -119,6 +154,19 @@ function RecipeContent() {
       await removeFromCollection(formData);
     } else {
       await saveToCollection(formData);
+    }
+  };
+
+  const handleToggleHealthySave = async () => {
+    if (!recipeId) return;
+
+    const formData = new FormData();
+    formData.append("recipeId", recipeId);
+
+    if (isHealthySaved) {
+      await removeFromHealthyCollection(formData);
+    } else {
+      await saveToHealthyCollection(formData);
     }
   };
 
@@ -315,6 +363,29 @@ function RecipeContent() {
                   <>
                     <Bookmark className="w-4 h-4" />
                     Save to Collection
+                  </>
+                )}
+              </Button>
+              <Button
+                onClick={handleToggleHealthySave}
+                disabled={savingHealthy || removingHealthy}
+                className={`${
+                  isHealthySaved
+                    ? "bg-emerald-700 hover:bg-emerald-800 border-2 border-emerald-800"
+                    : "bg-emerald-600 hover:bg-emerald-700 border-2 border-emerald-700"
+                } rounded-full text-white gap-2 shadow-sm hover:shadow transition-all`}
+              >
+                {savingHealthy || removingHealthy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {savingHealthy ? "Saving..." : "Removing..."}
+                  </>
+                ) : (
+                  <>
+                    <Leaf className="w-4 h-4" />
+                    {isHealthySaved
+                      ? "Saved to Healthy Recipes"
+                      : "Save to Healthy Recipes"}
                   </>
                 )}
               </Button>

@@ -25,6 +25,11 @@
     },
     "savedAt": {
       "type": "datetime"
+    },
+    "collectionType": {
+      "type": "enumeration",
+      "enum": ["favorites", "healthy"],
+      "default": "favorites"
     }
   }
 }

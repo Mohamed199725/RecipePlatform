@@ -50,6 +50,33 @@ function normalizeTitle(title) {
     .join(" ");
 }
 
+function getSavedRecipeCollectionType(savedRecipe) {
+  return savedRecipe.collectionType || "favorites";
+}
+
+async function getUserSavedRecipeRelations(userId, recipeId) {
+  const response = await fetch(
+    `${STRAPI_URL}/api/saved-recipes?filters[user][id][$eq]=${userId}&filters[recipe][id][$eq]=${recipeId}`,
+    {
+      headers: {
+        Authorization: `Bearer ${STRAPI_API_TOKEN}`,
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to check saved recipe collections");
+  }
+
+  const data = await response.json();
+  if (!Array.isArray(data.data)) {
+    throw new Error("Unexpected response while checking saved recipes");
+  }
+
+  return data.data;
+}
+
 // Helper function to fetch image from Unsplash
 async function fetchRecipeImage(recipeName) {
   try {
@@ -130,27 +157,25 @@ export async function getOrGenerateRecipe(formData) {
         console.log("✅ Recipe found in database:", searchData.data[0].id);
 
         // Check if user has saved this recipe
-        const savedRecipeResponse = await fetch(
-          `${STRAPI_URL}/api/saved-recipes?filters[user][id][$eq]=${user.id}&filters[recipe][id][$eq]=${searchData.data[0].id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${STRAPI_API_TOKEN}`,
-            },
-            cache: "no-store",
-          }
+        const savedRecipes = await getUserSavedRecipeRelations(
+          user.id,
+          searchData.data[0].id
         );
-
-        let isSaved = false;
-        if (savedRecipeResponse.ok) {
-          const savedData = await savedRecipeResponse.json();
-          isSaved = savedData.data && savedData.data.length > 0;
-        }
+        const isSaved = savedRecipes.some(
+          (savedRecipe) =>
+            getSavedRecipeCollectionType(savedRecipe) === "favorites"
+        );
+        const isHealthySaved = savedRecipes.some(
+          (savedRecipe) =>
+            getSavedRecipeCollectionType(savedRecipe) === "healthy"
+        );
 
         return {
           success: true,
           recipe: searchData.data[0],
           recipeId: searchData.data[0].id,
-          isSaved: isSaved,
+          isSaved,
+          isHealthySaved,
           fromDatabase: true,
           isPro,
           message: "Recipe loaded from database",
@@ -348,6 +373,7 @@ Guidelines:
       },
       recipeId: createdRecipe.data.id,
       isSaved: false,
+      isHealthySaved: false,
       fromDatabase: false,
       recommendationsLimit: isPro ? "unlimited" : 5,
       isPro,
@@ -359,8 +385,7 @@ Guidelines:
   }
 }
 
-// Save recipe to user's collection (bookmark)
-export async function saveRecipeToCollection(formData) {
+async function saveRecipeToCollectionType(formData, collectionType) {
   try {
     const user = await checkUser();
     if (!user) {
@@ -372,26 +397,20 @@ export async function saveRecipeToCollection(formData) {
       throw new Error("Recipe ID is required");
     }
 
-    // Check if already saved
-    const existingResponse = await fetch(
-      `${STRAPI_URL}/api/saved-recipes?filters[user][id][$eq]=${user.id}&filters[recipe][id][$eq]=${recipeId}`,
-      {
-        headers: {
-          Authorization: `Bearer ${STRAPI_API_TOKEN}`,
-        },
-        cache: "no-store",
-      }
+    const savedRecipes = await getUserSavedRecipeRelations(
+      user.id,
+      recipeId
     );
-
-    if (existingResponse.ok) {
-      const existingData = await existingResponse.json();
-      if (existingData.data && existingData.data.length > 0) {
-        return {
-          success: true,
-          alreadySaved: true,
-          message: "Recipe is already in your collection",
-        };
-      }
+    const existingCollectionRecipe = savedRecipes.find(
+      (savedRecipe) =>
+        getSavedRecipeCollectionType(savedRecipe) === collectionType
+    );
+    if (existingCollectionRecipe) {
+      return {
+        success: true,
+        alreadySaved: true,
+        message: "Recipe is already in your collection",
+      };
     }
 
     // Create saved recipe relation
@@ -406,6 +425,7 @@ export async function saveRecipeToCollection(formData) {
           user: user.id,
           recipe: recipeId,
           savedAt: new Date().toISOString(),
+          collectionType,
         },
       }),
     });
@@ -431,8 +451,15 @@ export async function saveRecipeToCollection(formData) {
   }
 }
 
-// Remove recipe from user's collection (unbookmark)
-export async function removeRecipeFromCollection(formData) {
+export async function saveRecipeToCollection(formData) {
+  return saveRecipeToCollectionType(formData, "favorites");
+}
+
+export async function saveHealthyRecipeToCollection(formData) {
+  return saveRecipeToCollectionType(formData, "healthy");
+}
+
+async function removeRecipeFromCollectionType(formData, collectionType) {
   try {
     const user = await checkUser();
     if (!user) {
@@ -444,24 +471,14 @@ export async function removeRecipeFromCollection(formData) {
       throw new Error("Recipe ID is required");
     }
 
-    // Find saved recipe relation
-    const searchResponse = await fetch(
-      `${STRAPI_URL}/api/saved-recipes?filters[user][id][$eq]=${user.id}&filters[recipe][id][$eq]=${recipeId}`,
-      {
-        headers: {
-          Authorization: `Bearer ${STRAPI_API_TOKEN}`,
-        },
-        cache: "no-store",
-      }
+    const savedRecipes = await getUserSavedRecipeRelations(
+      user.id,
+      recipeId
     );
-
-    if (!searchResponse.ok) {
-      throw new Error("Failed to find saved recipe");
-    }
-
-    const searchData = await searchResponse.json();
-
-    if (!searchData.data || searchData.data.length === 0) {
+    const savedRecipe = savedRecipes.find(
+      (item) => getSavedRecipeCollectionType(item) === collectionType
+    );
+    if (!savedRecipe) {
       return {
         success: true,
         message: "Recipe was not in your collection",
@@ -469,9 +486,8 @@ export async function removeRecipeFromCollection(formData) {
     }
 
     // Delete saved recipe relation
-    const savedRecipeId = searchData.data[0].id;
     const deleteResponse = await fetch(
-      `${STRAPI_URL}/api/saved-recipes/${savedRecipeId}`,
+      `${STRAPI_URL}/api/saved-recipes/${savedRecipe.id}`,
       {
         method: "DELETE",
         headers: {
@@ -494,6 +510,14 @@ export async function removeRecipeFromCollection(formData) {
     console.error("❌ Error removing recipe from collection:", error);
     throw new Error(error.message || "Failed to remove recipe");
   }
+}
+
+export async function removeRecipeFromCollection(formData) {
+  return removeRecipeFromCollectionType(formData, "favorites");
+}
+
+export async function removeHealthyRecipeFromCollection(formData) {
+  return removeRecipeFromCollectionType(formData, "healthy");
 }
 
 // Get recipes based on pantry ingredients
@@ -611,8 +635,7 @@ Rules:
   }
 }
 
-// Get user's saved recipes
-export async function getSavedRecipes() {
+async function getRecipesInCollection(collectionType) {
   try {
     const user = await checkUser();
     if (!user) {
@@ -636,8 +659,15 @@ export async function getSavedRecipes() {
 
     const data = await response.json();
 
-    // Extract recipes from saved-recipes relations
+    if (!Array.isArray(data.data)) {
+      throw new Error("Unexpected response while loading saved recipes");
+    }
+
     const recipes = data.data
+      .filter(
+        (savedRecipe) =>
+          getSavedRecipeCollectionType(savedRecipe) === collectionType
+      )
       .map((savedRecipe) => savedRecipe.recipe)
       .filter(Boolean); // Remove any null recipes
 
@@ -647,7 +677,15 @@ export async function getSavedRecipes() {
       count: recipes.length,
     };
   } catch (error) {
-    console.error("Error fetching saved recipes:", error);
+    console.error(`Error fetching ${collectionType} recipes:`, error);
     throw new Error(error.message || "Failed to load saved recipes");
   }
+}
+
+export async function getSavedRecipes() {
+  return getRecipesInCollection("favorites");
+}
+
+export async function getHealthyRecipes() {
+  return getRecipesInCollection("healthy");
 }

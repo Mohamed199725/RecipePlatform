@@ -615,6 +615,8 @@ export interface ApiSavedRecipeSavedRecipe extends Struct.CollectionTypeSchema {
     publishedAt: Schema.Attribute.DateTime;
     recipe: Schema.Attribute.Relation<'manyToOne', 'api::recipe.recipe'>;
     savedAt: Schema.Attribute.DateTime;
+    collectionType: Schema.Attribute.Enumeration<['favorites', 'healthy']> &
+      Schema.Attribute.DefaultTo<'favorites'>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
